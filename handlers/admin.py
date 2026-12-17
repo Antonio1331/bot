@@ -2,9 +2,9 @@ import asyncio
 import csv
 import html
 import io
-
+import logging
 from aiogram import Bot, Router, F
-from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
+from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError, TelegramRetryAfter
 from aiogram.filters import Command
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
@@ -297,96 +297,94 @@ async def cb_admin_bc_lang(call: CallbackQuery, state: FSMContext):
 
 
 @admin_router.message(AdminStates.waiting_broadcast_text)
-async def msg_admin_broadcast_send(message: Message, state: FSMContext):
+async def msg_admin_broadcast_preview(message: Message, state: FSMContext):
     data = await state.get_data()
     lang = data.get("bc_lang", "all")
-    await state.clear()
-
     user_ids = get_users_for_broadcast(lang)
+
     if not user_ids:
-        await message.answer("Bu auditoriyada foydalanuvchilar yo‘q.", reply_markup=_back_home_kb())
+        await state.clear()
+        await message.answer(
+            "Bu auditoriyada foydalanuvchilar topilmadi (0 ta).",
+            reply_markup=_back_home_kb(),
+        )
         return
 
-    progress_msg = await message.answer(f"⏳ Rassilka boshlandi... (0/{len(user_ids)})")
+    await state.update_data(
+        bc_chat_id=message.chat.id,
+        bc_message_id=message.message_id,
+    )
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(text="Yuborish", callback_data="adm:bc_confirm"),
+            InlineKeyboardButton(text="Bekor qilish", callback_data="adm:home"),
+        ]
+    ])
+    await message.answer(
+        f"Rassilka tayyor.\nAuditoriya: <b>{lang.upper()}</b> (<b>{len(user_ids)}</b> ta)\n\n"
+        "Yuqoridagi xabar barcha foydalanuvchilarga yuborilsinmi?",
+        reply_markup=kb,
+    )
+
+
+@admin_router.callback_query(F.data == "adm:bc_confirm")
+async def cb_admin_broadcast_send(call: CallbackQuery, state: FSMContext, bot: Bot):
+    data = await state.get_data()
+    lang = data.get("bc_lang", "all")
+    src_chat_id = data.get("bc_chat_id")
+    src_msg_id = data.get("bc_message_id")
+    await state.clear()
+
+    if not src_chat_id or not src_msg_id:
+        await call.answer("Xabar topilmadi, qaytadan urinib ko‘ring.", show_alert=True)
+        return
+
+    user_ids = get_users_for_broadcast(lang)
+    progress_msg = await call.message.edit_text(f"Rassilka boshlandi... (0/{len(user_ids)})")
     sent = 0
     failed = 0
 
     for idx, uid in enumerate(user_ids, 1):
         try:
-            await message.copy_to(uid)
+            await bot.copy_message(
+                chat_id=uid,
+                from_chat_id=src_chat_id,
+                message_id=src_msg_id,
+            )
             sent += 1
+        except TelegramRetryAfter as e:
+            await asyncio.sleep(e.retry_after)
+            try:
+                await bot.copy_message(
+                    chat_id=uid,
+                    from_chat_id=src_chat_id,
+                    message_id=src_msg_id,
+                )
+                sent += 1
+            except Exception:
+                failed += 1
+        except (TelegramForbiddenError, TelegramBadRequest) as e:
+            failed += 1
+            logging.info("Broadcast skip uid=%s: %s", uid, e)
         except Exception:
             failed += 1
+            logging.exception("Broadcast error uid=%s", uid)
 
         if idx % 20 == 0 or idx == len(user_ids):
             try:
                 await progress_msg.edit_text(
-                    f"⏳ Jarayonda: <b>{idx}/{len(user_ids)}</b>\n"
-                    f"✅ Yetkazildi: <b>{sent}</b> | ❌ Xatolik: <b>{failed}</b>"
+                    f"Jarayonda: <b>{idx}/{len(user_ids)}</b>\n"
+                    f"Yetkazildi: <b>{sent}</b> | Xatolik: <b>{failed}</b>"
                 )
             except TelegramBadRequest:
                 pass
         await asyncio.sleep(0.05)
 
     await progress_msg.edit_text(
-        f"✅ <b>Rassilka yakunlandi!</b>\n\n"
-        f"• Jami: <b>{len(user_ids)}</b>\n"
-        f"• Yetkazildi: <b>{sent}</b>\n"
-        f"• Yetkazilmadi (bloklangan/xato): <b>{failed}</b>",
+        f"<b>Rassilka yakunlandi</b>\n\n"
+        f"Jami: <b>{len(user_ids)}</b>\n"
+        f"Yetkazildi: <b>{sent}</b>\n"
+        f"Yetkazilmadi: <b>{failed}</b>",
         reply_markup=_back_home_kb(),
     )
-
-
-# ---------- 4. Экспорт CSV ----------
-
-@admin_router.callback_query(F.data == "adm:export")
-async def cb_admin_export(call: CallbackQuery):
-    leads = get_all_leads_for_export()
-    if not leads:
-        await call.answer("Eksport qilish uchun arizalar yo‘q.", show_alert=True)
-        return
-
-    output = io.StringIO()
-    writer = csv.DictWriter(output, fieldnames=list(leads[0].keys()))
-    writer.writeheader()
-    writer.writerows(leads)
-
-    # UTF-8 с BOM, чтобы Excel корректно открывал кириллицу и узбекские символы
-    data = output.getvalue().encode("utf-8-sig")
-    file = BufferedInputFile(data, filename="lead_digital_orders.csv")
-    await call.message.answer_document(file, caption=f"📥 Barcha arizalar (jami: {len(leads)})")
-    await call.answer("Fayl tayyor!")
-
-
-# ---------- 5. Управление админами и проверка группы ----------
-
-@admin_router.callback_query(F.data == "adm:system")
-async def cb_admin_system(call: CallbackQuery):
-    admins_text = "\n".join(f"• <code>{aid}</code>" for aid in ADMIN_IDS) or "Bo‘sh"
-    kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="🧪 Buyurtma guruhini tekshirish", callback_data="adm:test_orders_grp")],
-        [InlineKeyboardButton(text="🔙 Admin menyu", callback_data="adm:home")],
-    ])
-    text = (
-        "<b>⚙️ Tizim sozlamalari</b>\n\n"
-        f"<b>Adminlar ({len(ADMIN_IDS)}):</b>\n{admins_text}\n\n"
-        f"<b>ORDERS_GROUP_ID:</b> <code>{ORDERS_GROUP_ID}</code>\n"
-        f"<b>GAMES_GROUP_ID:</b> <code>{GAMES_GROUP_ID}</code>"
-    )
-    try:
-        await call.message.edit_text(text, reply_markup=kb)
-    except TelegramBadRequest:
-        pass
     await call.answer()
-
-
-@admin_router.callback_query(F.data == "adm:test_orders_grp")
-async def cb_admin_test_group(call: CallbackQuery, bot: Bot):
-    try:
-        await bot.send_message(
-            ORDERS_GROUP_ID,
-            "✅ <b>Test xabar:</b> LEAD DIGITAL bot buyurtmalar guruhiga muvaffaqiyatli ulandi!",
-        )
-        await call.answer("Test xabar guruhga yuborildi!", show_alert=True)
-    except Exception as e:
-        await call.answer(f"Xatolik: {e}", show_alert=True)
