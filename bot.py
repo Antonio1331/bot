@@ -9,7 +9,7 @@ from aiogram.enums import ParseMode
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.types import BotCommand, BotCommandScopeAllPrivateChats, BotCommandScopeChat
 
-from config import BOT_TOKEN, TEAM_GROUP_ID
+from config import BOT_TOKEN, GAMES_GROUP_ID
 from database.db import init_db
 from handlers.start import start_router
 from handlers.menu import menu_router
@@ -56,10 +56,10 @@ async def setup_commands(bot: Bot):
                 BotCommand(command="top", description="Savdo reytingi"),
                 BotCommand(command="today", description="Bugungi statistika"),
             ],
-            scope=BotCommandScopeChat(chat_id=TEAM_GROUP_ID),
+            scope=BotCommandScopeChat(chat_id=GAMES_GROUP_ID),
         )
     except Exception as e:
-        logging.warning("Не удалось задать меню команд для группы %s: %s", TEAM_GROUP_ID, e)
+        logging.warning("Не удалось задать меню команд для группы %s: %s", GAMES_GROUP_ID, e)
 
 
 async def main():

@@ -7,7 +7,7 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import Command
 from aiogram.types import Message, CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton
 
-from config import TEAM_GROUP_ID
+from config import GAMES_GROUP_ID
 from database.db import get_today_stats, get_sales_top
 
 # /id работает в любом чате (удобно проверять ID группы)
@@ -21,8 +21,8 @@ async def cmd_chat_id(message: Message):
 
 # Роутер игр — СТРОГО для группы команды
 games_router = Router()
-games_router.message.filter(F.chat.id == TEAM_GROUP_ID)
-games_router.callback_query.filter(F.message.chat.id == TEAM_GROUP_ID)
+games_router.message.filter(F.chat.id == GAMES_GROUP_ID)
+games_router.callback_query.filter(F.message.chat.id == GAMES_GROUP_ID)
 
 HELP_TEXT_UZ = (
     "<b>🍅 LEAD / DIGITAL — Guruh buyruqlari</b>\n\n"

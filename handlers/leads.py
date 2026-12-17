@@ -4,7 +4,7 @@ from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.context import FSMContext
 from aiogram.types import Message, CallbackQuery, ReplyKeyboardRemove
 
-from config import TEAM_GROUP_ID
+from config import ORDERS_GROUP_ID
 from database.db import (
     get_user_lang,
     create_lead,
@@ -28,9 +28,9 @@ leads_router = Router()
 leads_router.message.filter(F.chat.type == "private")
 leads_router.callback_query.filter(F.message.chat.type == "private")
 
-# Админ-колбэки для карточек заявок работают ТОЛЬКО в группе команды
+# Админ-колбэки для карточек заявок работают ТОЛЬКО в группе заказов
 lead_admin_router = Router()
-lead_admin_router.callback_query.filter(F.message.chat.id == TEAM_GROUP_ID)
+lead_admin_router.callback_query.filter(F.message.chat.id == ORDERS_GROUP_ID)
 
 STATUS_LABELS_UZ = {
     "new": "🆕 Yangi",
@@ -185,7 +185,7 @@ async def lead_get_contact(message: Message, state: FSMContext, bot: Bot):
     )
     await message.answer(t(lang)["main_menu"], reply_markup=main_menu_kb(lang))
 
-    # Отправляем карточку в группу команды (на узбекском)
+    # Отправляем карточку в группу заказов (на узбекском)
     lead = get_lead(lead_id)
     u = message.from_user
     name = html.escape(u.full_name)
@@ -194,13 +194,13 @@ async def lead_get_contact(message: Message, state: FSMContext, bot: Bot):
 
     try:
         sent = await bot.send_message(
-            chat_id=TEAM_GROUP_ID,
+            chat_id=ORDERS_GROUP_ID,
             text=card_text,
             reply_markup=lead_admin_kb(lead_id),
         )
         set_lead_admin_msg(lead_id, sent.message_id)
     except Exception as e:
-        print(f"[ERROR] Не удалось отправить заявку в группу {TEAM_GROUP_ID}: {e}")
+        print(f"[ERROR] Не удалось отправить заявку в группу {ORDERS_GROUP_ID}: {e}")
 
 
 @lead_admin_router.callback_query(F.data.startswith("lead_st:"))

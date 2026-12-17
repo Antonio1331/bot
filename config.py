@@ -5,7 +5,8 @@ from dotenv import load_dotenv
 load_dotenv()
 
 BOT_TOKEN = os.getenv("BOT_TOKEN", "")
-TEAM_GROUP_ID = int(os.getenv("TEAM_GROUP_ID", "-5794904247"))
+GAMES_GROUP_ID = int(os.getenv("GAMES_GROUP_ID", "-1005794904247"))   # старая группа (игры)
+ORDERS_GROUP_ID = int(os.getenv("ORDERS_GROUP_ID", "-1005317268477")) # новая группа (заказы)
 ADMIN_IDS = [
     int(x.strip()) for x in os.getenv("ADMIN_IDS", "").split(",") if x.strip().isdigit()
 ]
