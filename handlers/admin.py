@@ -388,3 +388,56 @@ async def cb_admin_broadcast_send(call: CallbackQuery, state: FSMContext, bot: B
         reply_markup=_back_home_kb(),
     )
     await call.answer()
+
+# ---------- 4. Экспорт CSV ----------
+
+@admin_router.callback_query(F.data == "adm:export")
+async def cb_admin_export(call: CallbackQuery):
+    leads = get_all_leads_for_export()
+    if not leads:
+        await call.answer("Eksport qilish uchun arizalar yo‘q.", show_alert=True)
+        return
+
+    output = io.StringIO()
+    writer = csv.DictWriter(output, fieldnames=list(leads[0].keys()))
+    writer.writeheader()
+    writer.writerows(leads)
+
+    data = output.getvalue().encode("utf-8-sig")
+    file = BufferedInputFile(data, filename="lead_digital_orders.csv")
+    await call.message.answer_document(file, caption=f"📥 Barcha arizalar (jami: {len(leads)})")
+    await call.answer("Fayl tayyor!")
+
+
+# ---------- 5. Управление админами и проверка группы ----------
+
+@admin_router.callback_query(F.data == "adm:system")
+async def cb_admin_system(call: CallbackQuery):
+    admins_text = "\n".join(f"• <code>{aid}</code>" for aid in ADMIN_IDS) or "Bo‘sh"
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🧪 Buyurtma guruhini tekshirish", callback_data="adm:test_orders_grp")],
+        [InlineKeyboardButton(text="🔙 Admin menyu", callback_data="adm:home")],
+    ])
+    text = (
+        "<b>⚙️ Tizim sozlamalari</b>\n\n"
+        f"<b>Adminlar ({len(ADMIN_IDS)}):</b>\n{admins_text}\n\n"
+        f"<b>ORDERS_GROUP_ID:</b> <code>{ORDERS_GROUP_ID}</code>\n"
+        f"<b>GAMES_GROUP_ID:</b> <code>{GAMES_GROUP_ID}</code>"
+    )
+    try:
+        await call.message.edit_text(text, reply_markup=kb)
+    except TelegramBadRequest:
+        pass
+    await call.answer()
+
+
+@admin_router.callback_query(F.data == "adm:test_orders_grp")
+async def cb_admin_test_group(call: CallbackQuery, bot: Bot):
+    try:
+        await bot.send_message(
+            ORDERS_GROUP_ID,
+            "✅ <b>Test xabar:</b> LEAD DIGITAL bot buyurtmalar guruhiga muvaffaqiyatli ulandi!",
+        )
+        await call.answer("Test xabar guruhga yuborildi!", show_alert=True)
+    except Exception as e:
+        await call.answer(f"Xatolik: {e}", show_alert=True)
