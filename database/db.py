@@ -247,18 +247,19 @@ def get_leads_by_category(category: str, limit: int = 8, offset: int = 0) -> lis
         return [dict(row) for row in cur.fetchall()]
 
 def get_admin_dashboard() -> dict:
-    with sqlite3.connect(DB_PATH) as conn:
+    today = uz_today()
+    with _connect() as conn:
         total_users = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
         today_users = conn.execute(
-            "SELECT COUNT(*) FROM users WHERE date(created_at) = date('now')"
+            "SELECT COUNT(*) FROM users WHERE substr(created_at, 1, 10) = ?", (today,)
         ).fetchone()[0]
         week_users = conn.execute(
-            "SELECT COUNT(*) FROM users WHERE date(created_at) >= date('now', '-7 days')"
+            "SELECT COUNT(*) FROM users WHERE date(created_at) >= date(?, '-7 days')", (today,)
         ).fetchone()[0]
 
         total_leads = conn.execute("SELECT COUNT(*) FROM leads").fetchone()[0]
         today_leads = conn.execute(
-            "SELECT COUNT(*) FROM leads WHERE date(created_at) = date('now')"
+            "SELECT COUNT(*) FROM leads WHERE substr(created_at, 1, 10) = ?", (today,)
         ).fetchone()[0]
         pending_leads = conn.execute(
             "SELECT COUNT(*) FROM leads WHERE status IN ('new', 'in_progress', 'negotiation')"
@@ -285,14 +286,14 @@ def get_admin_dashboard() -> dict:
 
 
 def get_users_for_broadcast(lang: str = "all") -> list[int]:
-    with sqlite3.connect(DB_PATH) as conn:
+    with _connect() as conn:
         if lang in ("uz", "ru"):
             rows = conn.execute(
-                "SELECT user_id FROM users WHERE lang = ?", (lang,)
+                "SELECT telegram_id FROM users WHERE language = ?", (lang,)
             ).fetchall()
         else:
-            rows = conn.execute("SELECT user_id FROM users").fetchall()
-    return [row[0] for row in rows]
+            rows = conn.execute("SELECT telegram_id FROM users").fetchall()
+    return [row["telegram_id"] for row in rows]
 
 
 def get_all_leads_for_export() -> list[dict]:
