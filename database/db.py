@@ -214,3 +214,89 @@ def get_duel_top() -> list[tuple]:
             "SELECT name, duel_wins FROM group_members WHERE duel_wins > 0 ORDER BY duel_wins DESC LIMIT 10"
         ).fetchall()
         return [(r["name"], r["duel_wins"]) for r in rows]
+
+PENDING_STATUSES = ("new", "in_progress", "negotiation")
+FINISHED_STATUSES = ("won", "lost")
+
+
+def get_leads_count(category: str) -> int:
+    statuses = PENDING_STATUSES if category == "pending" else FINISHED_STATUSES
+    placeholders = ",".join("?" for _ in statuses)
+    with sqlite3.connect(DB_PATH) as conn:
+        cur = conn.execute(
+            f"SELECT COUNT(*) FROM leads WHERE status IN ({placeholders})",
+            statuses,
+        )
+        return cur.fetchone()[0]
+
+
+def get_leads_by_category(category: str, limit: int = 8, offset: int = 0) -> list[dict]:
+    statuses = PENDING_STATUSES if category == "pending" else FINISHED_STATUSES
+    placeholders = ",".join("?" for _ in statuses)
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.row_factory = sqlite3.Row
+        cur = conn.execute(
+            f"""
+            SELECT * FROM leads
+            WHERE status IN ({placeholders})
+            ORDER BY id DESC
+            LIMIT ? OFFSET ?
+            """,
+            (*statuses, limit, offset),
+        )
+        return [dict(row) for row in cur.fetchall()]
+
+def get_admin_dashboard() -> dict:
+    with sqlite3.connect(DB_PATH) as conn:
+        total_users = conn.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+        today_users = conn.execute(
+            "SELECT COUNT(*) FROM users WHERE date(created_at) = date('now')"
+        ).fetchone()[0]
+        week_users = conn.execute(
+            "SELECT COUNT(*) FROM users WHERE date(created_at) >= date('now', '-7 days')"
+        ).fetchone()[0]
+
+        total_leads = conn.execute("SELECT COUNT(*) FROM leads").fetchone()[0]
+        today_leads = conn.execute(
+            "SELECT COUNT(*) FROM leads WHERE date(created_at) = date('now')"
+        ).fetchone()[0]
+        pending_leads = conn.execute(
+            "SELECT COUNT(*) FROM leads WHERE status IN ('new', 'in_progress', 'negotiation')"
+        ).fetchone()[0]
+        won_leads = conn.execute(
+            "SELECT COUNT(*) FROM leads WHERE status = 'won'"
+        ).fetchone()[0]
+        lost_leads = conn.execute(
+            "SELECT COUNT(*) FROM leads WHERE status = 'lost'"
+        ).fetchone()[0]
+
+    conversion = round((total_leads / total_users) * 100, 1) if total_users else 0.0
+    return {
+        "total_users": total_users,
+        "today_users": today_users,
+        "week_users": week_users,
+        "total_leads": total_leads,
+        "today_leads": today_leads,
+        "pending_leads": pending_leads,
+        "won_leads": won_leads,
+        "lost_leads": lost_leads,
+        "conversion": conversion,
+    }
+
+
+def get_users_for_broadcast(lang: str = "all") -> list[int]:
+    with sqlite3.connect(DB_PATH) as conn:
+        if lang in ("uz", "ru"):
+            rows = conn.execute(
+                "SELECT user_id FROM users WHERE lang = ?", (lang,)
+            ).fetchall()
+        else:
+            rows = conn.execute("SELECT user_id FROM users").fetchall()
+    return [row[0] for row in rows]
+
+
+def get_all_leads_for_export() -> list[dict]:
+    with sqlite3.connect(DB_PATH) as conn:
+        conn.row_factory = sqlite3.Row
+        rows = conn.execute("SELECT * FROM leads ORDER BY id DESC").fetchall()
+    return [dict(r) for r in rows]

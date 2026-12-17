@@ -2,9 +2,11 @@ import html
 from aiogram import Bot, Router, F
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.fsm.context import FSMContext
-from aiogram.types import Message, CallbackQuery, ReplyKeyboardRemove
+from aiogram.types import Message, CallbackQuery, ReplyKeyboardRemove, InlineKeyboardMarkup, InlineKeyboardButton
 
-from config import ORDERS_GROUP_ID
+from aiogram.filters import Command
+
+from config import ORDERS_GROUP_ID, ADMIN_IDS
 from database.db import (
     get_user_lang,
     create_lead,
@@ -12,6 +14,8 @@ from database.db import (
     get_lead,
     update_lead_status,
     remember_group_member,
+    get_leads_by_category,
+    get_leads_count
 )
 from keyboards.inline import (
     lead_service_kb,
@@ -250,3 +254,158 @@ async def change_lead_status(call: CallbackQuery, bot: Bot):
             f"Ariza #{lead_id} to‘landi! Barakalla, {html.escape(manager_tag)}!"
         )
     await call.answer(f"Status yangilandi: {STATUS_LABELS_UZ[new_status]}")
+
+# ==============================================================================
+# Админ-панель заказов (/orders) — группа заказов или личка админа
+# ==============================================================================
+
+ORDERS_PAGE_SIZE = 8
+
+
+def _is_orders_admin(chat_id: int, user_id: int) -> bool:
+    return chat_id == ORDERS_GROUP_ID or user_id in ADMIN_IDS
+
+
+def _orders_categories_kb() -> InlineKeyboardMarkup:
+    pending_cnt = get_leads_count("pending")
+    finished_cnt = get_leads_count("finished")
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(
+            text=f"⏳ Kutilayotgan ({pending_cnt})",
+            callback_data="orders_cat:pending:0",
+        )],
+        [InlineKeyboardButton(
+            text=f"✅ Yakunlangan ({finished_cnt})",
+            callback_data="orders_cat:finished:0",
+        )],
+    ])
+
+
+def _orders_list_kb(category: str, page: int, total: int, leads: list[dict]) -> InlineKeyboardMarkup:
+    rows = []
+    status_icons = {
+        "new": "🆕",
+        "in_progress": "👀",
+        "negotiation": "💬",
+        "won": "✅",
+        "lost": "❌",
+    }
+    for lead in leads:
+        icon = status_icons.get(lead["status"], "📌")
+        svc_short = t("uz")["service_names"].get(lead["service_type"], lead["service_type"])
+        btn_text = f"{icon} #{lead['id']} — {svc_short} ({lead['budget']})"
+        if len(btn_text) > 55:
+            btn_text = btn_text[:52] + "..."
+        rows.append([InlineKeyboardButton(
+            text=btn_text,
+            callback_data=f"orders_view:{lead['id']}:{category}:{page}",
+        )])
+
+    nav_row = []
+    if page > 0:
+        nav_row.append(InlineKeyboardButton(
+            text="⬅️ Oldingi",
+            callback_data=f"orders_cat:{category}:{page - 1}",
+        ))
+    if (page + 1) * ORDERS_PAGE_SIZE < total:
+        nav_row.append(InlineKeyboardButton(
+            text="Keyingi ➡️",
+            callback_data=f"orders_cat:{category}:{page + 1}",
+        ))
+    if nav_row:
+        rows.append(nav_row)
+
+    rows.append([InlineKeyboardButton(text="🔙 Bo‘limlar", callback_data="orders_home")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
+
+
+@lead_admin_router.message(Command("orders"))
+async def cmd_orders_group(message: Message):
+    await message.answer(
+        "<b>📋 Buyurtmalar boshqaruvi</b>\nKerakli bo‘limni tanlang:",
+        reply_markup=_orders_categories_kb(),
+    )
+
+
+@leads_router.message(Command("orders"))
+async def cmd_orders_private(message: Message):
+    if message.from_user.id not in ADMIN_IDS:
+        return
+    await message.answer(
+        "<b>📋 Buyurtmalar boshqaruvi</b>\nKerakli bo‘limni tanlang:",
+        reply_markup=_orders_categories_kb(),
+    )
+
+
+@lead_admin_router.callback_query(F.data == "orders_home")
+@leads_router.callback_query(F.data == "orders_home")
+async def cb_orders_home(call: CallbackQuery):
+    if not _is_orders_admin(call.message.chat.id, call.from_user.id):
+        await call.answer("Ruxsat yo‘q.", show_alert=True)
+        return
+    try:
+        await call.message.edit_text(
+            "<b>📋 Buyurtmalar boshqaruvi</b>\nKerakli bo‘limni tanlang:",
+            reply_markup=_orders_categories_kb(),
+        )
+    except TelegramBadRequest:
+        pass
+    await call.answer()
+
+
+@lead_admin_router.callback_query(F.data.startswith("orders_cat:"))
+@leads_router.callback_query(F.data.startswith("orders_cat:"))
+async def cb_orders_list(call: CallbackQuery):
+    if not _is_orders_admin(call.message.chat.id, call.from_user.id):
+        await call.answer("Ruxsat yo‘q.", show_alert=True)
+        return
+
+    _, category, page_str = call.data.split(":")
+    page = int(page_str)
+    offset = page * ORDERS_PAGE_SIZE
+    total = get_leads_count(category)
+    leads = get_leads_by_category(category, limit=ORDERS_PAGE_SIZE, offset=offset)
+
+    title = "⏳ <b>Kutilayotgan arizalar</b>" if category == "pending" else "✅ <b>Yakunlangan arizalar</b>"
+    if not leads:
+        text = f"{title}\n\nHozircha bu bo‘limda arizalar yo‘q."
+    else:
+        text = f"{title} (jami: <b>{total}</b>)\nBatafsil ko‘rish uchun arizani tanlang:"
+
+    try:
+        await call.message.edit_text(text, reply_markup=_orders_list_kb(category, page, total, leads))
+    except TelegramBadRequest:
+        pass
+    await call.answer()
+
+
+@lead_admin_router.callback_query(F.data.startswith("orders_view:"))
+@leads_router.callback_query(F.data.startswith("orders_view:"))
+async def cb_orders_view(call: CallbackQuery):
+    if not _is_orders_admin(call.message.chat.id, call.from_user.id):
+        await call.answer("Ruxsat yo‘q.", show_alert=True)
+        return
+
+    _, lead_id_str, category, page_str = call.data.split(":")
+    lead_id = int(lead_id_str)
+    lead = get_lead(lead_id)
+    if not lead:
+        await call.answer("Ariza topilmadi.", show_alert=True)
+        return
+
+    client_display = f"<a href='tg://user?id={lead['user_id']}'>Mijoz #{lead['user_id']}</a>"
+    card_text = format_admin_card(lead, client_display)
+
+    kb = lead_admin_kb(lead_id)
+    kb.inline_keyboard.append([
+        InlineKeyboardButton(
+            text="⬅️ Ro‘yxatga qaytish",
+            callback_data=f"orders_cat:{category}:{page_str}",
+        )
+    ])
+
+    try:
+        await call.message.edit_text(card_text, reply_markup=kb)
+    except TelegramBadRequest:
+        pass
+    await call.answer()

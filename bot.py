@@ -1,5 +1,6 @@
 import asyncio
 import logging
+
 import os
 
 from aiohttp import web
@@ -16,7 +17,7 @@ from handlers.menu import menu_router
 from handlers.calculator import calc_router
 from handlers.leads import leads_router, lead_admin_router
 from handlers.games import util_router, games_router
-
+from handlers.admin import admin_router
 
 async def healthcheck(request: web.Request) -> web.Response:
     return web.Response(text="OK", status=200)
@@ -55,6 +56,8 @@ async def setup_commands(bot: Bot):
                 BotCommand(command="dare", description="Harakat topshirig‘i"),
                 BotCommand(command="top", description="Savdo reytingi"),
                 BotCommand(command="today", description="Bugungi statistika"),
+                BotCommand(command="orders", description="Barcha buyurtmalar (kutilayotgan/yakunlangan)"),
+                BotCommand(command="id", description="Guruh ID’sini ko‘rish"),
             ],
             scope=BotCommandScopeChat(chat_id=GAMES_GROUP_ID),
         )
@@ -76,6 +79,7 @@ async def main():
     dp = Dispatcher(storage=MemoryStorage())
 
     dp.include_routers(
+        admin_router,
         util_router,
         games_router,
         lead_admin_router,
