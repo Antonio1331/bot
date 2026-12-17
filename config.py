@@ -10,6 +10,7 @@ ORDERS_GROUP_ID = int(os.getenv("ORDERS_GROUP_ID", "-1005317268477")) # нова
 ADMIN_IDS = [
     int(x.strip()) for x in os.getenv("ADMIN_IDS", "").split(",") if x.strip().isdigit()
 ]
+DATABASE_URL = os.getenv("DATABASE_URL")
 
 MANAGER_USERNAME = os.getenv("MANAGER_USERNAME", "@lead_digital")
 CHANNEL_URL = os.getenv("CHANNEL_URL", "https://t.me/lead_digital")

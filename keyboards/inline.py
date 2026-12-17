@@ -113,7 +113,9 @@ def faq_kb(lang: str) -> InlineKeyboardMarkup:
     kb = InlineKeyboardBuilder()
     for key, (question, _) in txt["faq_items"].items():
         kb.row(InlineKeyboardButton(text=question, callback_data=f"faq:{key}"))
+    kb.row(InlineKeyboardButton(text=txt["btn_faq_support"], callback_data="faq:support"))
     kb.row(InlineKeyboardButton(text=txt["btn_back"], callback_data="menu:main"))
+
     return kb.as_markup()
 
 

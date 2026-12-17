@@ -127,6 +127,9 @@ UZ = {
             "• Telegram-bot: 1–3 kun\n• Veb-sayt: 2–4 kun\n• Bot + Sayt: 3–5 kun\n(Murakkabligiga qarab)",
         ),
     },
+    "btn_faq_support": "💬 Savol berish (operator)",
+    "support_ask": "<b>💬 Qo‘llab-quvvatlash</b>\n\nSavolingizni yozib yuboring — mutaxassisimiz tez orada javob beradi:",
+    "support_sent": "✅ Savolingiz yuborildi! Tez orada siz bilan bog‘lanamiz.",
 
     "contacts_text": (
         "<b>Aloqa — LEAD / DIGITAL</b>\n\n"

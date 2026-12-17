@@ -6,3 +6,6 @@ class LeadForm(StatesGroup):
     description = State()
     budget = State()
     contact = State()
+
+class SupportForm(StatesGroup):
+    waiting_question = State()

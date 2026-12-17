@@ -1,8 +1,9 @@
 import html
 from aiogram import Bot, Router, F
-from aiogram.exceptions import TelegramBadRequest
+from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 from aiogram.fsm.context import FSMContext
 from aiogram.types import Message, CallbackQuery, ReplyKeyboardRemove, InlineKeyboardMarkup, InlineKeyboardButton
+from aiogram.fsm.state import State, StatesGroup
 
 from aiogram.filters import Command
 
@@ -32,8 +33,8 @@ leads_router = Router()
 leads_router.message.filter(F.chat.type == "private")
 leads_router.callback_query.filter(F.message.chat.type == "private")
 
-# Админ-колбэки для карточек заявок работают ТОЛЬКО в группе заказов
 lead_admin_router = Router()
+lead_admin_router.message.filter(F.chat.id == ORDERS_GROUP_ID)
 lead_admin_router.callback_query.filter(F.message.chat.id == ORDERS_GROUP_ID)
 
 STATUS_LABELS_UZ = {
@@ -409,3 +410,72 @@ async def cb_orders_view(call: CallbackQuery):
     except TelegramBadRequest:
         pass
     await call.answer()
+
+class GroupSupportState(StatesGroup):
+    waiting_reply = State()
+
+
+@lead_admin_router.callback_query(F.data.startswith("sup_reply:"))
+async def sup_reply_start(call: CallbackQuery, state: FSMContext):
+    target_user_id = int(call.data.split(":")[1])
+    await state.set_state(GroupSupportState.waiting_reply)
+    await state.update_data(
+        sup_target_id=target_user_id,
+        sup_card_msg_id=call.message.message_id,
+        sup_card_text=call.message.html_text or call.message.text or "",
+    )
+    await call.message.reply(
+        f"✍️ <b>Mijoz #{target_user_id}</b> uchun javob matnini shu yerga yozing.\n"
+        f"Bekor qilish uchun: <code>/cancel</code>"
+    )
+    await call.answer()
+
+
+@lead_admin_router.message(GroupSupportState.waiting_reply, F.text == "/cancel")
+async def sup_reply_cancel(message: Message, state: FSMContext):
+    await state.clear()
+    await message.reply("❌ Javob yozish bekor qilindi.")
+
+
+@lead_admin_router.message(GroupSupportState.waiting_reply, F.text)
+async def sup_reply_send(message: Message, state: FSMContext, bot: Bot):
+    data = await state.get_data()
+    target_user_id = data.get("sup_target_id")
+    card_msg_id = data.get("sup_card_msg_id")
+    card_text = data.get("sup_card_text", "")
+    await state.clear()
+
+    if not target_user_id:
+        return
+
+    client_lang = get_user_lang(target_user_id)
+    header = "<b>LEAD / DIGITAL — Qo‘llab-quvvatlash:</b>" if client_lang == "uz" else "<b>LEAD / DIGITAL — Поддержка:</b>"
+    manager_name = f"@{message.from_user.username}" if message.from_user.username else message.from_user.full_name
+
+    try:
+        await bot.send_message(
+            target_user_id,
+            f"{header}\n\n{html.escape(message.text)}",
+        )
+        await message.reply(f"✅ Javob mijozga (#{target_user_id}) yuborildi!")
+
+        # Обновляем исходную карточку вопроса, чтобы команда видела, что уже ответили
+        if card_msg_id:
+            try:
+                await bot.edit_message_text(
+                    chat_id=ORDERS_GROUP_ID,
+                    message_id=card_msg_id,
+                    text=(
+                        f"{card_text}\n\n"
+                        f"━━━━━━━━━━━━━━\n"
+                        f"✅ <b>Javob berildi</b> ({html.escape(manager_name)}):\n"
+                        f"<i>{html.escape(message.text)}</i>"
+                    ),
+                    reply_markup=None,
+                )
+            except TelegramBadRequest:
+                pass
+    except TelegramForbiddenError:
+        await message.reply("❌ Mijoz botni bloklagan — xabar yetkazilmadi.")
+    except Exception as e:
+        await message.reply(f"❌ Yuborishda xatolik: <code>{e}</code>")
