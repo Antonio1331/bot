@@ -49,15 +49,10 @@ async def setup_commands(bot: Bot):
         await bot.set_my_commands(
             [
                 BotCommand(command="help", description="Barcha buyruqlar va o‘yinlar"),
-                BotCommand(command="tomato", description="Daqiqaning pomidori"),
-                BotCommand(command="top_tomato", description="Pomidorlar reytingi"),
-                BotCommand(command="duel", description="Kubik dueli (javob berib)"),
-                BotCommand(command="top_duel", description="Duellar reytingi"),
-                BotCommand(command="pick", description="Tasodifiy tanlov (| bilan)"),
-                BotCommand(command="game", description="Pomidor yoki Bomba"),
+                BotCommand(command="xo", description="X/O (1 ga 1)"),
+                BotCommand(command="roulette", description="Rus ruletkasi"),
                 BotCommand(command="truth", description="Haqiqat savoli"),
                 BotCommand(command="dare", description="Harakat topshirig‘i"),
-                BotCommand(command="who", description="Mas’ulni tanlash"),
                 BotCommand(command="top", description="Savdo reytingi"),
                 BotCommand(command="today", description="Bugungi statistika"),
             ],
